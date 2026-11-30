@@ -21,4 +21,14 @@ for dataset in DATASETS:
     assert response.json['total'] == 1, (dataset, response.json)
     feature = response.json['data']['features'][0]
     assert feature['geometry']['type'] in ('Point', 'Polygon'), feature
-print('PASS: dependency health, rendered map and all 10 visible synthetic dataset searches')
+for dataset in ('library_details', 'residential_waste_recovery'):
+    endpoint = '/api/search/' + dataset
+    text = client.get(endpoint, query_string={'query': 'NONSPATIAL'})
+    assert text.status_code == 200, (dataset, text.json)
+    assert text.json['total'] == 1, (dataset, text.json)
+    assert text.json['data']['features'][0]['geometry'] is None, (dataset, text.json)
+    spatial = client.get(endpoint, query_string={'bbox': '151.1,-34,151.3,-33.8'})
+    assert spatial.status_code == 200, (dataset, spatial.json)
+    assert spatial.json['total'] == 1, (dataset, spatial.json)
+    assert spatial.json['data']['features'][0]['geometry'] is not None, (dataset, spatial.json)
+print('PASS: dependency health, rendered map, spatial search and attribute-only records')
