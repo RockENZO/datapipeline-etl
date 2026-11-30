@@ -69,7 +69,7 @@ The address integration stack uses a two-row synthetic PostgreSQL fixture and a 
 
 ## Architecture
 
-- `es_index_multi_docker.py`: validates required supplied inputs, transforms geometry and bulk indexes; failures exit nonzero.
+- `es_index_multi_docker.py`: validates required supplied inputs, transforms geometry and bulk indexes; failures exit nonzero. Library and waste-recovery rows with null geometry remain searchable by attributes. They have no map marker or shape and are excluded by bounding-box filters.
 - `web_map/app.py`: map, bounded searches, GeoJSON response and dependency health.
 - `es_search_api.py`: immutable dataset-query registry, shared request/response boundary; [preserved search contracts](docs/SEARCH_API.md).
 - `GNAF_search_api.py`: validated address requests, bounded synchronous wait and asynchronous polling.

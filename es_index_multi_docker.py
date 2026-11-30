@@ -297,37 +297,39 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
         # Prepare documents for bulk indexing
         actions = []
         for i, feature in enumerate(features):
-            geometry = process_geometry(feature.get('geometry'))
-            if geometry:
-                # Use specified ID field or fallback to auto-generated
-                doc_id = None
-                if id_field and feature.get('properties', {}).get(id_field):
-                    doc_id = feature['properties'][id_field]
-                else:
-                    doc_id = i + 1
-                
-                # Clean up properties for date fields if needed
-                properties = feature.get('properties', {})
-                for key, value in properties.items():
-                    if isinstance(value, str) and '.' in value and key.endswith('date'):
-                        properties[key] = value.split('.')[0]
-                
-                doc = {
-                    '_index': index_name,
-                    '_id': doc_id,
-                    '_source': {
-                        'geometry': geometry,
-                        'properties': properties
-                    }
+            source_geometry = feature.get('geometry')
+            geometry = process_geometry(source_geometry)
+            # These feeds contain searchable tables without mappable geometry.
+            if geometry is None and (index_name not in NON_SPATIAL_DATASETS or source_geometry is not None):
+                continue
+
+            # Use specified ID field or fallback to auto-generated
+            doc_id = None
+            if id_field and feature.get('properties', {}).get(id_field):
+                doc_id = feature['properties'][id_field]
+            else:
+                doc_id = i + 1
+
+            # Clean up properties for date fields if needed
+            properties = feature.get('properties', {})
+            for key, value in properties.items():
+                if isinstance(value, str) and '.' in value and key.endswith('date'):
+                    properties[key] = value.split('.')[0]
+
+            doc = {
+                '_index': index_name,
+                '_id': doc_id,
+                '_source': {
+                    'geometry': geometry,
+                    'properties': properties
                 }
-                actions.append(doc)
+            }
+            actions.append(doc)
         
         if actions:
             # Bulk index
             helpers.bulk(es, actions, chunk_size=1000, refresh="wait_for")
             logger.info(f"Successfully indexed {len(actions)} documents to {index_name}")
-        elif index_name in NON_SPATIAL_DATASETS and features and all(f.get('geometry') is None for f in features):
-            logger.warning(f"{index_name}: source records have no geometry; nothing to index on the map")
         else:
             raise ValueError(f"No valid documents found for {index_name}")
             

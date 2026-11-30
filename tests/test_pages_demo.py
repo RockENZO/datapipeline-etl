@@ -87,11 +87,23 @@ class IndexerRealDataTests(unittest.TestCase):
                 indexer.index_dataset(name, str(path), "OBJECTID", data_path)
         return bulk
 
-    def test_records_without_coordinates_do_not_abort_non_spatial_datasets(self):
-        table = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None, "properties": {"Name": "x"}}]}
-        self.assertFalse(self._index("library_details", table).called)
+    def test_public_nonspatial_records_remain_searchable(self):
+        for index, filename, field in [
+            ("library_details", "Library_details.geojson", "Name"),
+            ("residential_waste_recovery", "Residential_waste_recovery.geojson", "All_"),
+        ]:
+            with self.subTest(index=index):
+                table = json.loads((ROOT / "demo" / "data" / filename).read_text())
+                self.assertTrue(table["features"])
+                self.assertTrue(all(row["geometry"] is None for row in table["features"]))
+                bulk = self._index(index, table)
+                bulk.assert_called_once()
+                actions = bulk.call_args.args[1]
+                self.assertEqual([action["_source"]["properties"][field] for action in actions],
+                                 [row["properties"][field] for row in table["features"]])
+                self.assertTrue(all(action["_source"]["geometry"] is None for action in actions))
 
-    def test_non_spatial_exemption_needs_real_geometry_free_records(self):
+    def test_nonspatial_index_still_rejects_empty_or_invalid_input(self):
         empty = {"type": "FeatureCollection", "features": []}
         with self.assertRaises(ValueError):
             self._index("library_details", empty)
