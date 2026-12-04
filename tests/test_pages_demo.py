@@ -103,6 +103,26 @@ class IndexerRealDataTests(unittest.TestCase):
                                  [row["properties"][field] for row in table["features"]])
                 self.assertTrue(all(action["_source"]["geometry"] is None for action in actions))
 
+    def test_duplicate_document_ids_abort_before_bulk_indexing(self):
+        from unittest.mock import Mock, patch
+        import es_index_multi_docker as indexer
+
+        for first_id, second_id in [(9, "9"), (None, 1)]:
+            with self.subTest(first_id=first_id, second_id=second_id), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "stairs.geojson"
+                features = [
+                    {"geometry": {"type": "Point", "coordinates": [151.2, -33.9]},
+                     "properties": {"OBJECTID": source_id}}
+                    for source_id in (first_id, second_id)
+                ]
+                path.write_text(json.dumps({"features": features}))
+                client = Mock()
+                with patch.object(indexer, "es", client), patch.object(indexer.helpers, "bulk") as bulk:
+                    with self.assertRaisesRegex(ValueError, "Duplicate document ID.*rows 1 and 2"):
+                        indexer.index_dataset("stairs", str(path), "OBJECTID")
+                    client.indices.create.assert_not_called()
+                    bulk.assert_not_called()
+
     def test_nonspatial_index_still_rejects_empty_or_invalid_input(self):
         empty = {"type": "FeatureCollection", "features": []}
         with self.assertRaises(ValueError):

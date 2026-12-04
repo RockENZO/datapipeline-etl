@@ -19,7 +19,7 @@ The demo data generator checks each source file for a `features` array at the ex
 Requires Docker with Compose v2, Python 3, Bash and curl. The repository contains screenshots but does not distribute the original city data files. From the repository root:
 
 ```bash
-./start-map.sh --demo           # create 11 labelled synthetic records and start the map
+./start-map.sh --demo           # create 13 labelled synthetic records and start the map
 ./start-map.sh --open           # use existing inputs and additionally open the browser
 ```
 
@@ -49,7 +49,7 @@ The separate service on port 5003 exposes `/es_search/<dataset>` routes. Backend
 
 ## Real data inputs
 
-Place the eleven filenames listed in `make_demo_data.py` under `data/`, using the original source GeoJSON exports and the indicated wrapper structure. The demo generator refuses to overwrite existing files. Synthetic data is for exercising the application, not evidence of infrastructure coverage or ETL throughput. Original city data acquisition, licensing and freshness must be documented for a real-data deployment.
+Place the eleven filenames listed in `make_demo_data.py` under `data/`, using the original source GeoJSON exports and the indicated wrapper structure. The demo generator refuses to overwrite existing files. Synthetic data is for exercising the application, not evidence of infrastructure coverage or ETL throughput. Original city data acquisition, licensing and freshness must be documented for a real-data deployment. The Elasticsearch indexer rejects duplicate document IDs before writing that dataset and reports both source row numbers. Resolve duplicate source IDs or collisions with the row-number fallback before retrying.
 
 ## Verify
 
