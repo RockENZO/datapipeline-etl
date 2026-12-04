@@ -265,21 +265,6 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
     try:
         logger.info(f"Processing {index_name} from {file_path}")
         
-        # Create index with mapping
-        if index_name in index_mappings:
-            es.indices.create(index=index_name, body=index_mappings[index_name], ignore=400)
-        else:
-            # Default mapping for unknown datasets
-            default_mapping = {
-                "mappings": {
-                    "properties": {
-                        "geometry": {"type": "geo_point"},
-                        "properties": {"type": "object"}
-                    }
-                }
-            }
-            es.indices.create(index=index_name, body=default_mapping, ignore=400)
-        
         # Load data
         with open(file_path, 'r') as f:
             data = json.load(f)
@@ -296,7 +281,8 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
         
         # Prepare documents for bulk indexing
         actions = []
-        for i, feature in enumerate(features):
+        seen_ids = {}
+        for row_number, feature in enumerate(features, start=1):
             source_geometry = feature.get('geometry')
             geometry = process_geometry(source_geometry)
             # These feeds contain searchable tables without mappable geometry.
@@ -308,7 +294,16 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
             if id_field and feature.get('properties', {}).get(id_field):
                 doc_id = feature['properties'][id_field]
             else:
-                doc_id = i + 1
+                doc_id = row_number
+
+            # Elasticsearch document IDs are strings, including numeric source IDs.
+            id_key = str(doc_id)
+            if id_key in seen_ids:
+                raise ValueError(
+                    f"Duplicate document ID {id_key!r} in {index_name}: "
+                    f"rows {seen_ids[id_key]} and {row_number}"
+                )
+            seen_ids[id_key] = row_number
 
             # Clean up properties for date fields if needed
             properties = feature.get('properties', {})
@@ -326,13 +321,27 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
             }
             actions.append(doc)
         
-        if actions:
-            # Bulk index
-            helpers.bulk(es, actions, chunk_size=1000, refresh="wait_for")
-            logger.info(f"Successfully indexed {len(actions)} documents to {index_name}")
-        else:
+        if not actions:
             raise ValueError(f"No valid documents found for {index_name}")
-            
+
+        # Create index with mapping
+        if index_name in index_mappings:
+            es.indices.create(index=index_name, body=index_mappings[index_name], ignore=400)
+        else:
+            # Default mapping for unknown datasets
+            default_mapping = {
+                "mappings": {
+                    "properties": {
+                        "geometry": {"type": "geo_point"},
+                        "properties": {"type": "object"}
+                    }
+                }
+            }
+            es.indices.create(index=index_name, body=default_mapping, ignore=400)
+
+        helpers.bulk(es, actions, chunk_size=1000, refresh="wait_for")
+        logger.info(f"Successfully indexed {len(actions)} documents to {index_name}")
+
     except Exception as e:
         logger.error(f"Error indexing {index_name}: {e}")
         raise
