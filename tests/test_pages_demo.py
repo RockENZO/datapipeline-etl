@@ -123,6 +123,15 @@ class IndexerRealDataTests(unittest.TestCase):
                     client.indices.create.assert_not_called()
                     bulk.assert_not_called()
 
+    def test_zero_source_id_is_kept_not_replaced_by_row_number(self):
+        point = {"type": "Point", "coordinates": [151.2, -33.9]}
+        for ids, expected in [((0, 1), [0, 1]), ((5, 0), [5, 0]), (("", 7), [1, 7])]:
+            with self.subTest(ids=ids):
+                table = {"features": [{"geometry": point, "properties": {"OBJECTID": source_id}}
+                                      for source_id in ids]}
+                bulk = self._index("stairs", table)
+                self.assertEqual([action["_id"] for action in bulk.call_args.args[1]], expected)
+
     def test_nonspatial_index_still_rejects_empty_or_invalid_input(self):
         empty = {"type": "FeatureCollection", "features": []}
         with self.assertRaises(ValueError):

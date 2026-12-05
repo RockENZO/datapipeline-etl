@@ -289,11 +289,10 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
             if geometry is None and (index_name not in NON_SPATIAL_DATASETS or source_geometry is not None):
                 continue
 
-            # Use specified ID field or fallback to auto-generated
-            doc_id = None
-            if id_field and feature.get('properties', {}).get(id_field):
-                doc_id = feature['properties'][id_field]
-            else:
+            # Use the source ID; fall back to the row number only when it is missing or empty
+            # (zero is a valid source ID).
+            doc_id = feature.get('properties', {}).get(id_field) if id_field else None
+            if doc_id is None or doc_id == '':
                 doc_id = row_number
 
             # Elasticsearch document IDs are strings, including numeric source IDs.
