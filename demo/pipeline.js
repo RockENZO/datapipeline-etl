@@ -39,6 +39,11 @@
         return Array.isArray(data.features) ? data.features : [];
     }
 
+    // Mirrors the indexer's ID choice: the source ID (zero included), else the 1-based row number.
+    function sourceId(value, i) {
+        return value == null || value === '' ? i + 1 : value;
+    }
+
     // Transform one extracted file into index-ready documents and a list of rejected records.
     function transform(indexName, raw) {
         const cfg = DATASETS[indexName];
@@ -51,15 +56,14 @@
             if (!geometry && cfg.nonSpatial && !feature.geometry) {
                 // Mirrors NON_SPATIAL_DATASETS in the indexer: council tables without coordinates are kept
                 // for search and listed, but never drawn.
-                docs.push({ _id: properties[cfg.idField] || i + 1, geometry: null, properties: { ...properties } });
+                docs.push({ _id: sourceId(properties[cfg.idField], i), geometry: null, properties: { ...properties } });
                 return;
             }
             if (!geometry) {
                 rejected.push({ dataset: indexName, row: i + 1, name: properties[cfg.display] || properties.Name || null, reason: feature.geometry ? 'unusable geometry' : 'no geometry' });
                 return;
             }
-            const id = properties[cfg.idField] ? properties[cfg.idField] : i + 1;
-            docs.push({ _id: id, geometry, properties: { ...properties } });
+            docs.push({ _id: sourceId(properties[cfg.idField], i), geometry, properties: { ...properties } });
         });
         return { docs, rejected, extracted: features.length };
     }

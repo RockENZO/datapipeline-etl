@@ -39,6 +39,16 @@ assert.equal(bad.docs.length, 1);
 assert.equal(bad.rejected.length, 2);
 assert.equal(bad.docs[0]._id, 7);
 
+// A source ID of zero is a real ID, not a missing one (only null/empty fall back to the row number).
+const zeroIds = P.transform('stairs', { features: [
+    { geometry: { type: 'Point', coordinates: [151.2, -33.8] }, properties: { OBJECTID: 5 } },
+    { geometry: { type: 'Point', coordinates: [151.2, -33.8] }, properties: { OBJECTID: 0 } },
+    { geometry: { type: 'Point', coordinates: [151.2, -33.8] }, properties: { OBJECTID: '' } },
+] });
+assert.deepEqual(zeroIds.docs.map(d => d._id), [5, 0, 3]);
+const zeroLib = P.transform('library_details', { features: [{ geometry: null, properties: { FacilityID: 0 } }] });
+assert.deepEqual(zeroLib.docs.map(d => d._id), [0]);
+
 // Search: text fields match whole analysed tokens, case-insensitively, with OR semantics.
 const stairs = indexes.stairs;
 const all = [-180, -90, 180, 90];
