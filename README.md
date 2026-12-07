@@ -23,7 +23,7 @@ Requires Docker with Compose v2, Python 3, Bash and curl. The repository contain
 ./start-map.sh --open           # use existing inputs and additionally open the browser
 ```
 
-Open http://localhost:5002. Startup fails when required input files are missing or indexing fails. Inspect `docker compose logs data_indexer web_map`. Configure `STARTUP_TIMEOUT` (default 180 seconds) and `INDEX_TIMEOUT` (300 seconds) for slower machines. The map `/health` returns HTTP 503 when Elasticsearch is unavailable.
+Open http://localhost:5002. Starting a new map search or clearing the search cancels the previous query. Only the active search can update markers and status. Startup fails when required input files are missing or indexing fails. Inspect `docker compose logs data_indexer web_map`. Configure `STARTUP_TIMEOUT` (default 180 seconds) and `INDEX_TIMEOUT` (300 seconds) for slower machines. The map `/health` returns HTTP 503 when Elasticsearch is unavailable.
 
 ```bash
 docker compose ps

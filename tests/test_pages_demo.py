@@ -16,6 +16,13 @@ class StaticDemoTests(unittest.TestCase):
                                 text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_docker_map_search_suppresses_stale_responses(self):
+        node = shutil.which("node")
+        self.assertIsNotNone(node, "Node.js is required for the map search checks")
+        result = subprocess.run([node, str(Path(__file__).with_name("map_search_order.cjs"))],
+                                text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_live_bus_parser_follows_the_indexer_rules(self):
         node = shutil.which("node")
         self.assertIsNotNone(node, "Node.js is required for the static demo checks")
