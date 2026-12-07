@@ -405,7 +405,12 @@
         }
 
         // Search function
+        let activeSearch = null;
+
         async function searchData() {
+            activeSearch?.abort();
+            const search = new AbortController();
+            activeSearch = search;
             const selectedDataset = datasetSelector.value;
             const query = searchInput.value.trim();
             
@@ -418,13 +423,13 @@
                 
                 const datasets = selectedDataset ? [selectedDataset] : Object.keys(datasetConfigs);
                 
+                const bounds = map.getBounds();
+                const bbox = `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`;
                 for (const datasetKey of datasets) {
-                    const bounds = map.getBounds();
-                    const bbox = `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`;
-                    
                     const url = `/api/search/${datasetKey}?bbox=${bbox}&size=1000${query ? `&query=${encodeURIComponent(query)}` : ''}`;
-                    const response = await fetch(url);
+                    const response = await fetch(url, { signal: search.signal });
                     const result = await response.json();
+                    if (activeSearch !== search) return;
                     
                     if (result.success && result.data.features) {
                         const dataset = result.dataset;
@@ -448,10 +453,14 @@
                 stats.textContent = `Showing ${totalCount} items${query ? ` for "${query}"` : ''}`;
                 
             } catch (error) {
+                if (activeSearch !== search) return;
                 console.error('Search error:', error);
                 stats.textContent = 'Error loading data';
             } finally {
-                loading.style.display = 'none';
+                if (activeSearch === search) {
+                    activeSearch = null;
+                    loading.style.display = 'none';
+                }
             }
         }
         
@@ -462,6 +471,9 @@
         });
         
         clearBtn.addEventListener('click', () => {
+            activeSearch?.abort();
+            activeSearch = null;
+            loading.style.display = 'none';
             searchInput.value = '';
             datasetSelector.value = '';
             Object.values(datasetLayers).forEach(layer => layer.clearLayers());
