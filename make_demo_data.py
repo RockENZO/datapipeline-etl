@@ -19,7 +19,8 @@ FILES = [
 def generate(directory=Path('data')):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    if any((directory / name).exists() for name, _, _ in FILES):
+    outputs = [directory / name for name, _, _ in FILES]
+    if any(path.exists() or path.is_symlink() for path in outputs):
         raise FileExistsError('Demo inputs already exist. Use a fresh directory or retain your real data.')
     record_count = 0
     for name, kind, wrapper in FILES:
@@ -37,7 +38,8 @@ def generate(directory=Path('data')):
             })
         record_count += len(collection['features'])
         payload = {wrapper: collection} if wrapper else collection
-        (directory / name).write_text(json.dumps(payload, sort_keys=True) + '\n')
+        with (directory / name).open('x', encoding='utf-8') as output:
+            output.write(json.dumps(payload, sort_keys=True) + '\n')
     print(f'Generated {record_count} synthetic demo records; these are not real city datasets.')
 
 if __name__ == '__main__':
