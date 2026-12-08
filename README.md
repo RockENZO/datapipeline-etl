@@ -49,7 +49,7 @@ The separate service on port 5003 exposes `/es_search/<dataset>` routes. Backend
 
 ## Real data inputs
 
-Place the eleven filenames listed in `make_demo_data.py` under `data/`, using the original source GeoJSON exports and the indicated wrapper structure. The demo generator refuses to overwrite existing files. Synthetic data is for exercising the application, not evidence of infrastructure coverage or ETL throughput. Original city data acquisition, licensing and freshness must be documented for a real-data deployment. The Elasticsearch indexer rejects duplicate document IDs before writing that dataset and reports both source row numbers. Rows whose ID field is missing or empty fall back to their row number; a source ID of zero is kept as-is. Resolve duplicate source IDs or collisions with the row-number fallback before retrying.
+Place the eleven filenames listed in `make_demo_data.py` under `data/`, using the original source GeoJSON exports and the indicated wrapper structure. The demo generator creates each input exclusively and stops if a file already exists or appears during generation. If a run stops partway through, use a fresh directory for the next run. Synthetic data is for exercising the application, not evidence of infrastructure coverage or ETL throughput. Original city data acquisition, licensing and freshness must be documented for a real-data deployment. The Elasticsearch indexer rejects duplicate document IDs before writing that dataset and reports both source row numbers. Rows whose ID field is missing or empty fall back to their row number; a source ID of zero is kept as-is. Resolve duplicate source IDs or collisions with the row-number fallback before retrying.
 
 ## Verify
 
