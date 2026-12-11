@@ -94,6 +94,7 @@ h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacin
 .group .row span { font-size: 12.5px; color: var(--text-2); display: block; }
 .group svg { display: block; width: 100%; height: 44px; margin-top: 8px; }
 #tableRows { max-height: 176px; overflow-y: auto; }
+#tableRows:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .disclosures details { border-top: .5px solid var(--line); }
 .disclosures details:first-child { border-top: 0; }
 .disclosures summary { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; list-style: none; cursor: pointer; font-size: 14px; }
