@@ -53,6 +53,42 @@ class StaticDemoTests(unittest.TestCase):
         self.assertIn("Knia-data-repo", readme)
         self.assertIn("not synthetic", readme.lower())
 
+    def test_demo_scroll_list_and_search_controls_are_reachable(self):
+        # The "Not on the map" list scrolls (max-height in style.css) but its rows are not
+        # focusable, so the list itself must take focus and carry a name. Safari does not
+        # make scroll containers focusable on its own.
+        from html.parser import HTMLParser
+
+        class Collect(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.by_id, self.text, self._open = {}, {}, None
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs, tag=tag)
+                if "id" in attrs:
+                    self.by_id[attrs["id"]] = attrs
+                    self._open = attrs["id"]
+
+            def handle_data(self, data):
+                if self._open:
+                    self.text[self._open] = self.text.get(self._open, "") + data
+
+            def handle_endtag(self, tag):
+                self._open = None
+
+        page = Collect()
+        page.feed((ROOT / "demo/index.html").read_text(encoding="utf-8"))
+        rows = page.by_id["tableRows"]
+        self.assertEqual(rows.get("tabindex"), "0")
+        self.assertEqual(rows.get("role"), "region")
+        heading = page.by_id[rows["aria-labelledby"]]
+        self.assertEqual(heading["tag"], "h2")
+        self.assertEqual(page.text[rows["aria-labelledby"]].strip(), "Not on the map")
+        # aria-label on a plain div is ignored by screen readers; the chips need a role.
+        self.assertEqual(page.by_id["chips"].get("role"), "group")
+        self.assertNotIn("role", page.by_id["searchForm"], "one search landmark wraps the form and the chips")
+
     def test_pages_build_includes_shared_escape_helper(self):
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "nested" / "site"

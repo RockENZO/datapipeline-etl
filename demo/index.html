@@ -37,9 +37,9 @@
         </section>
 
         <section id="tableSection" hidden>
-            <div class="section-head"><h2>Not on the map</h2><span id="tableCount" class="count">0</span></div>
+            <div class="section-head"><h2 id="tableHeading">Not on the map</h2><span id="tableCount" class="count">0</span></div>
             <p class="hint">These records have no coordinates in the source data.</p>
-            <div id="tableRows" class="group"></div>
+            <div id="tableRows" class="group" role="region" aria-labelledby="tableHeading" tabindex="0"></div>
         </section>
 
         <section class="group disclosures">
@@ -62,15 +62,15 @@
         <button id="sheetBtn" class="round glass" type="button" aria-label="Show pipeline" aria-expanded="false">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
-        <div class="searchwrap">
-            <form class="search glass" id="searchForm" role="search" autocomplete="off">
+        <div class="searchwrap" role="search" aria-label="Search the map">
+            <form class="search glass" id="searchForm" autocomplete="off">
                 <svg class="mag" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
                 <input id="searchInput" type="search" placeholder="Search places, streets, suburbs" aria-label="Search" enterkeyhint="search">
                 <button id="clearBtn" type="button" class="clear" aria-label="Clear search" hidden>
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="12" cy="12" r="10" opacity=".28"/><path d="m8.5 8.5 7 7m0-7-7 7" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>
                 </button>
             </form>
-            <div class="chips" id="chips" aria-label="Example searches"></div>
+            <div class="chips" id="chips" role="group" aria-label="Example searches"></div>
         </div>
     </div>
 
