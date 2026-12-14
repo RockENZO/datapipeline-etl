@@ -175,6 +175,21 @@ class IndexerRealDataTests(unittest.TestCase):
                 bulk = self._index("stairs", table)
                 self.assertEqual([action["_id"] for action in bulk.call_args.args[1]], expected)
 
+    def test_null_properties_are_indexed_as_empty_with_row_number_id(self):
+        # RFC 7946 allows "properties": null; it must not abort indexing of the whole dataset.
+        point = {"type": "Point", "coordinates": [151.2, -33.9]}
+        table = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": point, "properties": {"OBJECTID": 5, "Name": "A"}},
+            {"type": "Feature", "geometry": point, "properties": None},
+        ]}
+        actions = self._index("stairs", table).call_args.args[1]
+        self.assertEqual([(a["_id"], a["_source"]["properties"]) for a in actions],
+                         [(5, {"OBJECTID": 5, "Name": "A"}), (2, {})])
+        nonspatial = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": None, "properties": None}]}
+        actions = self._index("library_details", nonspatial).call_args.args[1]
+        self.assertEqual([(a["_id"], a["_source"]["properties"]) for a in actions], [(1, {})])
+
     def test_nonspatial_index_still_rejects_empty_or_invalid_input(self):
         empty = {"type": "FeatureCollection", "features": []}
         with self.assertRaises(ValueError):
