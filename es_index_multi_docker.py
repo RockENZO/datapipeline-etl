@@ -289,9 +289,12 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
             if geometry is None and (index_name not in NON_SPATIAL_DATASETS or source_geometry is not None):
                 continue
 
+            # GeoJSON allows "properties": null; treat it like an empty attribute object.
+            properties = feature.get('properties') or {}
+
             # Use the source ID; fall back to the row number only when it is missing or empty
             # (zero is a valid source ID).
-            doc_id = feature.get('properties', {}).get(id_field) if id_field else None
+            doc_id = properties.get(id_field) if id_field else None
             if doc_id is None or doc_id == '':
                 doc_id = row_number
 
@@ -305,7 +308,6 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
             seen_ids[id_key] = row_number
 
             # Clean up properties for date fields if needed
-            properties = feature.get('properties', {})
             for key, value in properties.items():
                 if isinstance(value, str) and '.' in value and key.endswith('date'):
                     properties[key] = value.split('.')[0]
