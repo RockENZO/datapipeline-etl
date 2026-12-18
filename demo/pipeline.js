@@ -19,13 +19,21 @@
         ticket_parking_rates: { name: 'Ticket Parking', file: 'Ticket_parking_rates.geojson', idField: 'OBJECTID', geometryType: 'polygon', display: 'PlanYear', color: '#ff2d55', icon: '🎫', search: [['PlanYear', 'text'], ['Tariff1', 'text'], ['Tariff2', 'text']] },
     };
 
+    // A finite number within +/-limit degrees; numeric strings are not coordinates (mirrors _is_coordinate()).
+    function isCoordinate(value, limit) {
+        return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
+    }
+
     // Mirrors process_geometry(): points become {lat, lon}; shapes pass through; anything else is rejected.
+    // A point with a null, non-numeric or out-of-range (e.g. swapped) coordinate is unusable geometry.
     function processGeometry(geometry) {
         if (!geometry || !geometry.coordinates || !geometry.coordinates.length) return null;
         const type = String(geometry.type || '').toLowerCase();
         const coords = geometry.coordinates;
         if (type === 'point') {
-            if (coords.length >= 2) return { lat: coords[1], lon: coords[0] };
+            if (Array.isArray(coords) && coords.length >= 2 && isCoordinate(coords[0], 180) && isCoordinate(coords[1], 90)) {
+                return { lat: coords[1], lon: coords[0] };
+            }
         } else if (['polygon', 'multipolygon', 'linestring'].includes(type)) {
             return geometry;
         }
