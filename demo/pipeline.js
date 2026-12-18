@@ -24,18 +24,35 @@
         return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= limit;
     }
 
-    // Mirrors process_geometry(): points become {lat, lon}; shapes pass through; anything else is rejected.
-    // A point with a null, non-numeric or out-of-range (e.g. swapped) coordinate is unusable geometry.
-    function processGeometry(geometry) {
+    // Keep the same nested coordinate contract as the bulk indexer.
+    function position(p) {
+        return Array.isArray(p) && (p.length === 2 || p.length === 3) &&
+            isCoordinate(p[0], 180) && isCoordinate(p[1], 90) &&
+            (p.length === 2 || Number.isFinite(p[2]));
+    }
+
+    function ring(points) {
+        if (!Array.isArray(points) || points.length < 4 || !points.every(position)) return false;
+        const first = points[0], last = points[points.length - 1];
+        return first.length === last.length && first.every((value, i) => value === last[i]);
+    }
+
+    function polygon(rings) {
+        return Array.isArray(rings) && rings.length > 0 && rings.every(ring);
+    }
+
+    function processGeometry(geometry, geometryType) {
         if (!geometry || !geometry.coordinates || !geometry.coordinates.length) return null;
         const type = String(geometry.type || '').toLowerCase();
         const coords = geometry.coordinates;
-        if (type === 'point') {
+        if (type === 'point' && geometryType !== 'polygon') {
             if (Array.isArray(coords) && coords.length >= 2 && isCoordinate(coords[0], 180) && isCoordinate(coords[1], 90)) {
                 return { lat: coords[1], lon: coords[0] };
             }
-        } else if (['polygon', 'multipolygon', 'linestring'].includes(type)) {
-            return geometry;
+        } else if (geometryType !== 'point' && Array.isArray(coords)) {
+            if (type === 'linestring' && coords.length >= 2 && coords.every(position)) return geometry;
+            if (type === 'polygon' && polygon(coords)) return geometry;
+            if (type === 'multipolygon' && coords.every(polygon)) return geometry;
         }
         return null;
     }
@@ -59,9 +76,9 @@
         const docs = [];
         const rejected = [];
         features.forEach((feature, i) => {
-            const geometry = processGeometry(feature.geometry);
+            const geometry = processGeometry(feature.geometry, cfg.geometryType);
             const properties = feature.properties || {};
-            if (!geometry && cfg.nonSpatial && !feature.geometry) {
+            if (!geometry && cfg.nonSpatial && feature.geometry == null) {
                 // Mirrors NON_SPATIAL_DATASETS in the indexer: council tables without coordinates are kept
                 // for search and listed, but never drawn.
                 docs.push({ _id: sourceId(properties[cfg.idField], i), geometry: null, properties: { ...properties } });

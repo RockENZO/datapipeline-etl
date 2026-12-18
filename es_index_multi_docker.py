@@ -1,6 +1,6 @@
 import os
 import json
-import math
+import sys
 import time
 import logging
 from elasticsearch import Elasticsearch, helpers
@@ -243,9 +243,25 @@ NON_SPATIAL_DATASETS = {'library_details', 'residential_waste_recovery'}
 def _is_coordinate(value, limit):
     """A finite number within +/-limit degrees (booleans and numeric strings are not coordinates)."""
     return (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value) and -limit <= value <= limit)
+            and -limit <= value <= limit)
 
-def process_geometry(geometry):
+
+def _position(coords):
+    return (isinstance(coords, list) and len(coords) in (2, 3)
+            and _is_coordinate(coords[0], 180) and _is_coordinate(coords[1], 90)
+            and (len(coords) == 2 or _is_coordinate(coords[2], sys.float_info.max)))
+
+
+def _ring(points):
+    return (isinstance(points, list) and len(points) >= 4
+            and all(_position(point) for point in points) and points[0] == points[-1])
+
+
+def _polygon(rings):
+    return isinstance(rings, list) and bool(rings) and all(_ring(ring) for ring in rings)
+
+
+def process_geometry(geometry, mapping=None):
     """Process geometry based on type for Elasticsearch indexing."""
     if not isinstance(geometry, dict) or not geometry.get('coordinates'):
         return None
@@ -253,7 +269,7 @@ def process_geometry(geometry):
     geom_type = str(geometry.get('type') or '').lower()
     coords = geometry['coordinates']
 
-    if geom_type == 'point':
+    if geom_type == 'point' and mapping != 'geo_shape':
         # Point geometry: [lon, lat] or [lon, lat, elevation]. A null, non-numeric or out-of-range
         # coordinate (including swapped lat/lon) would make Elasticsearch reject the whole bulk
         # request for the dataset, so the row is treated as unusable geometry instead.
@@ -263,9 +279,13 @@ def process_geometry(geometry):
                 'lat': coords[1],
                 'lon': coords[0]
             }
-    elif geom_type in ['polygon', 'multipolygon', 'linestring']:
-        # Shape geometry: return as-is for geo_shape
-        return geometry
+    elif mapping != 'geo_point' and isinstance(coords, list):
+        if geom_type == 'linestring' and len(coords) >= 2 and all(_position(p) for p in coords):
+            return geometry
+        if geom_type == 'polygon' and _polygon(coords):
+            return geometry
+        if geom_type == 'multipolygon' and all(_polygon(poly) for poly in coords):
+            return geometry
 
     return None
 
@@ -289,12 +309,14 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
             features = data.get('features', [])
         
         # Prepare documents for bulk indexing
+        mapping = (index_mappings[index_name]["mappings"]["properties"]["geometry"]["type"]
+                   if index_name in index_mappings else "geo_point")
         actions = []
         seen_ids = {}
         unusable_rows = []
         for row_number, feature in enumerate(features, start=1):
             source_geometry = feature.get('geometry')
-            geometry = process_geometry(source_geometry)
+            geometry = process_geometry(source_geometry, mapping)
             # These feeds contain searchable tables without mappable geometry.
             if geometry is None and (index_name not in NON_SPATIAL_DATASETS or source_geometry is not None):
                 unusable_rows.append(row_number)

@@ -70,6 +70,7 @@ The address integration stack uses a two-row synthetic PostgreSQL fixture and a 
 ## Architecture
 
 - `es_index_multi_docker.py`: validates required supplied inputs, transforms geometry and bulk indexes; failures exit nonzero. Library and waste-recovery rows with null geometry remain searchable by attributes. They have no map marker or shape and are excluded by bounding-box filters.
+  The indexer and browser demo check each geometry against the dataset mapping. Point fields accept points. Shape fields support LineString, Polygon and MultiPolygon with bounded longitude/latitude pairs and optional finite elevation. Lines need at least two positions. Every ring needs at least four positions and matching endpoints. One malformed hole or polygon rejects the entire feature. Check skipped row numbers before relying on coverage. The indexer stops before creating the index if no usable rows remain. These structural checks do not detect self-intersections, overlapping polygons or misplaced holes. Elasticsearch can still reject a bulk write.
 - `web_map/app.py`: map, bounded searches, GeoJSON response and dependency health.
 - `es_search_api.py`: immutable dataset-query registry, shared request/response boundary; [preserved search contracts](docs/SEARCH_API.md).
 - `GNAF_search_api.py`: validated address requests, bounded synchronous wait and asynchronous polling.
