@@ -175,6 +175,23 @@ class IndexerRealDataTests(unittest.TestCase):
                 bulk = self._index("stairs", table)
                 self.assertEqual([action["_id"] for action in bulk.call_args.args[1]], expected)
 
+    def test_points_with_unusable_coordinates_are_skipped_not_bulk_indexed(self):
+        # Elasticsearch rejects a geo_point with a null, string or out-of-range coordinate, which
+        # would fail the whole dataset's bulk request; such rows are skipped and reported instead.
+        bad_coordinates = [[151.2, None], ["151.2", "-33.9"], [-33.9, 151.2], [200, -33.9],
+                           [151.2, float("nan")], [True, -33.9]]
+        features = [{"geometry": {"type": "Point", "coordinates": c}, "properties": {"OBJECTID": i}}
+                    for i, c in enumerate(bad_coordinates, start=1)]
+        features.append({"geometry": {"type": None, "coordinates": [151.2, -33.9]}, "properties": {"OBJECTID": 90}})
+        features.append({"geometry": {"type": "Point", "coordinates": [151.2, -33.9, 4]}, "properties": {"OBJECTID": 99}})
+        with self.assertLogs("es_index_multi_docker", level="WARNING") as logs:
+            actions = self._index("stairs", {"features": features}).call_args.args[1]
+        self.assertEqual([(a["_id"], a["_source"]["geometry"]) for a in actions],
+                         [(99, {"lat": -33.9, "lon": 151.2})])
+        self.assertIn("Skipped 7 row(s) in stairs without usable geometry: rows 1, 2, 3, 4, 5, 6, 7", logs.output[0])
+        with self.assertRaisesRegex(ValueError, "No valid documents"):
+            self._index("stairs", {"features": features[:1]})
+
     def test_null_properties_are_indexed_as_empty_with_row_number_id(self):
         # RFC 7946 allows "properties": null; it must not abort indexing of the whole dataset.
         point = {"type": "Point", "coordinates": [151.2, -33.9]}

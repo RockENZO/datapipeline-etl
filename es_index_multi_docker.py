@@ -1,5 +1,6 @@
 import os
 import json
+import math
 import time
 import logging
 from elasticsearch import Elasticsearch, helpers
@@ -239,17 +240,25 @@ index_mappings = {
 # the file really holds records and none of them has a (possibly malformed) geometry.
 NON_SPATIAL_DATASETS = {'library_details', 'residential_waste_recovery'}
 
+def _is_coordinate(value, limit):
+    """A finite number within +/-limit degrees (booleans and numeric strings are not coordinates)."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and math.isfinite(value) and -limit <= value <= limit)
+
 def process_geometry(geometry):
     """Process geometry based on type for Elasticsearch indexing."""
-    if not geometry or not geometry.get('coordinates'):
+    if not isinstance(geometry, dict) or not geometry.get('coordinates'):
         return None
-    
-    geom_type = geometry.get('type', '').lower()
+
+    geom_type = str(geometry.get('type') or '').lower()
     coords = geometry['coordinates']
-    
+
     if geom_type == 'point':
-        # Point geometry: [lon, lat] or [lon, lat, elevation]
-        if len(coords) >= 2:
+        # Point geometry: [lon, lat] or [lon, lat, elevation]. A null, non-numeric or out-of-range
+        # coordinate (including swapped lat/lon) would make Elasticsearch reject the whole bulk
+        # request for the dataset, so the row is treated as unusable geometry instead.
+        if (isinstance(coords, list) and len(coords) >= 2
+                and _is_coordinate(coords[0], 180) and _is_coordinate(coords[1], 90)):
             return {
                 'lat': coords[1],
                 'lon': coords[0]
@@ -257,7 +266,7 @@ def process_geometry(geometry):
     elif geom_type in ['polygon', 'multipolygon', 'linestring']:
         # Shape geometry: return as-is for geo_shape
         return geometry
-    
+
     return None
 
 def index_dataset(index_name, file_path, id_field=None, data_path=None):
@@ -282,11 +291,13 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
         # Prepare documents for bulk indexing
         actions = []
         seen_ids = {}
+        unusable_rows = []
         for row_number, feature in enumerate(features, start=1):
             source_geometry = feature.get('geometry')
             geometry = process_geometry(source_geometry)
             # These feeds contain searchable tables without mappable geometry.
             if geometry is None and (index_name not in NON_SPATIAL_DATASETS or source_geometry is not None):
+                unusable_rows.append(row_number)
                 continue
 
             # GeoJSON allows "properties": null; treat it like an empty attribute object.
@@ -322,6 +333,10 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
             }
             actions.append(doc)
         
+        if unusable_rows:
+            shown = ", ".join(map(str, unusable_rows[:10])) + (" ..." if len(unusable_rows) > 10 else "")
+            logger.warning(f"Skipped {len(unusable_rows)} row(s) in {index_name} without usable geometry: rows {shown}")
+
         if not actions:
             raise ValueError(f"No valid documents found for {index_name}")
 

@@ -10,6 +10,18 @@ assert.equal(P.processGeometry({ type: 'Point', coordinates: [] }), null);
 assert.equal(P.processGeometry({ type: 'Point', coordinates: [1] }), null);
 assert.equal(P.processGeometry(null), null);
 assert.equal(P.processGeometry({ type: 'GeometryCollection', coordinates: [[0, 0]] }), null);
+// A point whose coordinates are null, strings, non-finite or out of range (e.g. swapped lat/lon) is unusable.
+for (const c of [[151.2, null], ['151.2', '-33.8'], [-33.8, 151.2], [200, -33.8], [151.2, NaN], [true, -33.8]]) {
+    assert.equal(P.processGeometry({ type: 'Point', coordinates: c }), null, JSON.stringify(c));
+}
+assert.equal(P.processGeometry({ type: null, coordinates: [151.2, -33.8] }), null);
+const swapped = P.transform('stairs', { features: [
+    { geometry: { type: 'Point', coordinates: [151.2, null] }, properties: { OBJECTID: 1, Name: 'n' } },
+    { geometry: { type: 'Point', coordinates: [-33.8, 151.2] }, properties: { OBJECTID: 2, Name: 's' } },
+    { geometry: { type: 'Point', coordinates: [151.2, -33.8] }, properties: { OBJECTID: 3, Name: 'ok' } },
+] });
+assert.deepEqual(swapped.rejected.map(r => [r.row, r.reason]), [[1, 'unusable geometry'], [2, 'unusable geometry']]);
+assert.equal(P.buildIndex('stairs', swapped.docs).entries.length, 1, 'building the index no longer throws on a bad point');
 const poly = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
 assert.equal(P.processGeometry(poly), poly);
 
