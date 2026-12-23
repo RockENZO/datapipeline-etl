@@ -44,13 +44,21 @@ class PedestrianIndexTests(unittest.TestCase):
         pedestrians._last_refresh = None
         self.addCleanup(setattr, pedestrians, '_last_refresh', None)
 
-    def run_index(self, source, stored=0):
+        self.index = set()  # document IDs held by the stand-in Elasticsearch
+
+    def run_index(self, source):
+        written = []
+
+        def bulk(_, actions):
+            written.extend(actions)
+            self.index.update(action['_id'] for action in actions)
+
         with (patch.object(pedestrians.requests, 'get', side_effect=source.get),
-              patch.object(pedestrians.helpers, 'bulk') as bulk,
+              patch.object(pedestrians.helpers, 'bulk', side_effect=bulk),
               patch.object(pedestrians, 'es') as client):
-            client.count.return_value = {'count': stored}
+            client.count.side_effect = lambda **_: {'count': len(self.index)}
             result = pedestrians.index_api_data()
-        return result, [action for call in bulk.call_args_list for action in call.args[1]]
+        return result, written
 
     def test_indexes_every_row_past_the_response_cap(self):
         source = Source([row(i) for i in (1, 2, 5, 6, 9)])
@@ -84,6 +92,7 @@ class PedestrianIndexTests(unittest.TestCase):
             'renamed field': renamed,
             'edited while reading': Source(rows, edits=(1, 2)),
             'repeated object ID': Source([row(1), row(1)]),
+            'row without a requested field': Source([row(1), {'ObjectId': 2, 'TotalCount': 5}]),
             'unreadable date': Source([row(1), row(2, Date='yesterday')]),
         }
         for name, source in cases.items():
@@ -99,19 +108,45 @@ class PedestrianIndexTests(unittest.TestCase):
             with self.assertLogs(pedestrians.logger, 'ERROR'):
                 self.assertEqual(self.run_index(source), (False, []))
 
+    def test_last_response_after_the_deadline_writes_nothing(self):
+        source, clock = Source([row(1)]), Mock(return_value=0)
+        answer, layer_reads = source.answer, []
+
+        def slow_final_answer(url, params):
+            if not url.endswith('/query'):
+                layer_reads.append(url)
+                if len(layer_reads) == 2:  # the closing edit-time check starts in time, ends late
+                    clock.return_value = pedestrians.REFRESH_BUDGET_SECONDS + 1
+            return answer(url, params)
+
+        source.answer = slow_final_answer
+        with patch.object(pedestrians.time, 'monotonic', clock), self.assertLogs(pedestrians.logger, 'ERROR'):
+            self.assertEqual(self.run_index(source), (False, []))
+        self.assertEqual(len(layer_reads), 2)
+
     def test_unchanged_source_is_not_downloaded_again(self):
         source = Source([row(1), row(2), row(3)])
         self.run_index(source)
         source.queries.clear()
-        self.assertEqual(self.run_index(source, stored=3), (True, []))
+        self.assertEqual(self.run_index(source), (True, []))
         self.assertEqual(source.queries, [])
 
     def test_lost_index_or_new_edit_is_indexed_again(self):
         source = Source([row(1), row(2)])
         self.run_index(source)
-        self.assertEqual(len(self.run_index(source, stored=0)[1]), 2)
+        self.index.clear()
+        self.assertEqual(len(self.run_index(source)[1]), 2)
         source.edits = [2]
-        self.assertEqual(len(self.run_index(source, stored=2)[1]), 2)
+        self.assertEqual(len(self.run_index(source)[1]), 2)
+
+    def test_documents_the_source_removed_do_not_hide_lost_ones(self):
+        self.run_index(Source([row(1), row(2), row(3)]))
+        shrunk = Source([row(1), row(2)], edits=(2,))
+        self.run_index(shrunk)
+        self.assertEqual(self.index, {1, 2, 3})
+        self.index.remove(1)
+        self.run_index(shrunk)
+        self.assertEqual(self.index, {1, 2, 3})
 
     def test_failed_write_is_retried(self):
         source = Source([row(1)])
@@ -121,7 +156,7 @@ class PedestrianIndexTests(unittest.TestCase):
                            side_effect=pedestrians.helpers.BulkIndexError('no', [{'index': {}}])),
               self.assertLogs(pedestrians.logger, 'ERROR')):
             self.assertFalse(pedestrians.index_api_data())
-        self.assertEqual(len(self.run_index(source, stored=1)[1]), 1)
+        self.assertEqual(len(self.run_index(source)[1]), 1)
 
 
 if __name__ == '__main__':

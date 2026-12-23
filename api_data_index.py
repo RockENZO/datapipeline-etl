@@ -40,7 +40,7 @@ PAGE_SIZE = 32000  # The layer's standardMaxRecordCount; a lower server cap stil
 MAX_RECORDS = 1_000_000
 REFRESH_BUDGET_SECONDS = 300
 
-# Source edit time and row count of the last complete refresh in this process.
+# Source edit time and index document count after the last complete refresh in this process.
 _last_refresh = None
 
 
@@ -102,6 +102,9 @@ def fetch_rows(expected, deadline):
             row_id = row.get(ID_FIELD) if isinstance(row, dict) else None
             if type(row_id) is not int or row_id <= last_id:
                 raise ValueError("pedestrian rows must have increasing object IDs")
+            # An explicit null is a real missing value; an absent field is a broken response.
+            if not row.keys() >= set(FIELDS.values()):
+                raise ValueError(f"pedestrian row {row_id} is missing requested fields")
             last_id = row_id
             rows.append(row)
         if len(rows) > expected or not features or not page.get('exceededTransferLimit', False):
@@ -122,13 +125,18 @@ def _date(milliseconds):
 def transform_api_data(rows):
     """Yield one Elasticsearch bulk action per source row."""
     for row in rows:
-        source = {name: row.get(field) for name, field in FIELDS.items()}
+        source = {name: row[field] for name, field in FIELDS.items()}
         source["date"] = _date(source["date"])
         yield {"_index": INDEX, "_id": row[ID_FIELD], "_source": source}
 
 
 def _already_indexed(edited):
-    """True when this process already indexed this source edit and the rows are still there."""
+    """True when this process already indexed this source edit and no document has gone since.
+
+    The count is compared with the index as it was after that refresh, not with the
+    source: documents for rows the source removed stay in the index, and would
+    otherwise hide the loss of the same number of current ones.
+    """
     if _last_refresh is None or _last_refresh[0] != edited:
         return False
     return es.count(index=INDEX, ignore_unavailable=True)['count'] >= _last_refresh[1]
@@ -152,6 +160,9 @@ def index_api_data():
             raise ValueError("source changed while it was being read; retrying next cycle")
         # Build every action first, so a row that cannot be converted writes nothing.
         actions = list(transform_api_data(rows))
+        # A request that started in time can still finish after the deadline.
+        if time.monotonic() >= deadline:
+            raise ValueError(f"refresh exceeded its {REFRESH_BUDGET_SECONDS}-second request budget")
     except (requests.RequestException, ValueError, TypeError, OverflowError, OSError) as error:
         logger.error("Discarding incomplete pedestrian refresh: %s", error)
         return False
@@ -161,13 +172,15 @@ def index_api_data():
 
     try:
         helpers.bulk(es, actions)
+        es.indices.refresh(index=INDEX)
+        stored = es.count(index=INDEX)['count']
     except helpers.BulkIndexError as error:
         logger.error("%d pedestrian rows were rejected; first: %s", len(error.errors), error.errors[:1])
         return False
     except ElasticsearchException as error:
         logger.error("Pedestrian bulk indexing failed: %s", error)
         return False
-    _last_refresh = (edited, len(rows))
+    _last_refresh = (edited, stored)
     logger.info("Indexed all %d pedestrian rows", len(rows))
     return True
 
