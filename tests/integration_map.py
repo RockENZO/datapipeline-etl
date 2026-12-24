@@ -31,4 +31,16 @@ for dataset in ('library_details', 'residential_waste_recovery'):
     assert spatial.status_code == 200, (dataset, spatial.json)
     assert spatial.json['total'] == 1, (dataset, spatial.json)
     assert spatial.json['data']['features'][0]['geometry'] is not None, (dataset, spatial.json)
-print('PASS: dependency health, rendered map, spatial search and attribute-only records')
+
+# The dataset search API must find every index this stack's indexer creates.
+import es_search_api
+api = es_search_api.app.test_client()
+indexed = {name for name in DATASETS if name != 'live_buses'} - {'nsw_ambulance_stations'} | {'ambulance_stations'}
+for spec in es_search_api.SEARCHES:
+    if spec.index not in indexed:
+        continue
+    response = api.get('/es_search/' + spec.index + spec.suffix, query_string={'query': 'SYNTHETIC DEMO', 'field': 'Name'})
+    assert response.status_code == 200, (spec.index, response.json)
+stations = api.get('/es_search/ambulance_stations?query=SYNTHETIC').json
+assert [hit['_index'] for hit in stations] == ['nsw_ambulance_stations'], stations
+print('PASS: dependency health, rendered map, spatial search, attribute-only records and dataset search API')

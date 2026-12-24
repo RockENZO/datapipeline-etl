@@ -15,6 +15,17 @@ Unknown paths remain 404. Backend exceptions remain generic HTTP 500 responses;
 the interactive debugger remains disabled. This refactor does not add a new API,
 authentication or production deployment.
 
+## Which routes have data
+
+The Compose stack's `data_indexer` loads eleven datasets, and each has a route
+here. It stores ambulance stations as `nsw_ambulance_stations`, the name the map
+uses, and adds the alias `ambulance_stations` for this API. If a separate index
+named `ambulance_stations` already exists, it is left alone and searched instead.
+
+Compose does not load `pedestrian_counts` (run `api_data_index.py`),
+`bicycle_network`, `ucl`, `parking_permits_areas`, `lga_ndd_total` or `dzn`. A
+route whose index is missing answers with the same generic HTTP 500.
+
 ## Verification and extension
 
 `tests/fixtures/search_contract.json` captures 102 request cases from reviewed

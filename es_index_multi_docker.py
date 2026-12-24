@@ -384,6 +384,14 @@ def index_dataset(index_name, file_path, id_field=None, data_path=None):
         logger.error(f"Error indexing {index_name}: {e}")
         raise
 
+def alias_index(index_name, alias):
+    """Let ``alias`` answer searches for ``index_name``, unless a real index already has that name."""
+    if es.indices.exists(index=alias) and not es.indices.exists_alias(name=alias):
+        logger.warning(f"Index {alias} already exists; it is searched instead of {index_name}")
+        return
+    es.indices.put_alias(index=index_name, name=alias)
+
+
 def index_all_datasets():
     """Index all available datasets."""
     datasets = [
@@ -408,6 +416,8 @@ def index_all_datasets():
             index_dataset(index_name, file_path, id_field, data_path)
         else:
             logger.warning(f"File not found: {file_path}")
+    # The map reads nsw_ambulance_stations; the dataset search API reads ambulance_stations.
+    alias_index('nsw_ambulance_stations', 'ambulance_stations')
 
 if __name__ == "__main__":
     es = wait_for_elasticsearch()
