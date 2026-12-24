@@ -24,6 +24,7 @@ services:
       ELASTICSEARCH_HOST: elasticsearch
     volumes:
       - ./tests:/app/tests:ro
+      - ./es_search_api.py:/app/es_search_api.py:ro
     depends_on:
       indexer:
         condition: service_completed_successfully
