@@ -49,9 +49,10 @@ class PedestrianIndexTests(unittest.TestCase):
     def run_index(self, source):
         written = []
 
-        def bulk(_, actions):
+        def bulk(_, actions, **kwargs):
             written.extend(actions)
-            self.index.update(action['_id'] for action in actions)
+            self.index.update(action['_id'] for action in written)
+            return len(written), 0
 
         with (patch.object(pedestrians.requests, 'get', side_effect=source.get),
               patch.object(pedestrians.helpers, 'bulk', side_effect=bulk),
@@ -147,6 +148,64 @@ class PedestrianIndexTests(unittest.TestCase):
         self.index.remove(1)
         self.run_index(shrunk)
         self.assertEqual(self.index, {1, 2, 3})
+
+    def test_real_bulk_helper_consumes_multiple_chunks(self):
+        source = Source([row(i) for i in range(1, 503)], cap=125)
+        chunks = []
+
+        def reply(body, **kwargs):
+            size = len(body.splitlines()) // 2
+            chunks.append(size)
+            return {'items': [{'index': {'status': 201}} for _ in range(size)]}
+
+        with (patch.object(pedestrians.requests, 'get', side_effect=source.get),
+              patch.object(pedestrians.es, 'bulk', side_effect=reply),
+              patch.object(pedestrians.es.indices, 'refresh'),
+              patch.object(pedestrians.es, 'count', return_value={'count': 502})):
+            self.assertTrue(pedestrians.index_api_data())
+        self.assertEqual(chunks, [500, 2])
+
+    def test_last_page_fails_before_any_bulk_request(self):
+        for invalid in ({'Date': 'yesterday'}, {'TotalCount': float('nan')}):
+            source = Source([row(1), row(2), row(3, **invalid)])
+            with (patch.object(pedestrians.requests, 'get', side_effect=source.get),
+                  patch.object(pedestrians.helpers, 'bulk') as bulk,
+                  self.assertLogs(pedestrians.logger, 'ERROR')):
+                self.assertFalse(pedestrians.index_api_data())
+                bulk.assert_not_called()
+
+    def test_staging_flush_error_closes_file_and_prevents_bulk(self):
+        source = Source([row(1)])
+        with (patch.object(pedestrians.requests, 'get', side_effect=source.get),
+              patch.object(pedestrians.tempfile, 'TemporaryFile') as create,
+              patch.object(pedestrians.helpers, 'bulk') as bulk,
+              self.assertLogs(pedestrians.logger, 'ERROR')):
+            staged = create.return_value.__enter__.return_value
+            staged.seek.side_effect = OSError('disk full')
+            self.assertFalse(pedestrians.index_api_data())
+            staged.write.assert_called_once()
+            create.return_value.__exit__.assert_called_once()
+            bulk.assert_not_called()
+        self.assertTrue(self.run_index(source)[0])
+
+    def test_incomplete_bulk_or_visibility_invalidates_refresh_cache(self):
+        for result, visible in [((1, 0), 10), ((2, 0), 1)]:
+            pedestrians._last_refresh = (1, 10)
+            source = Source([row(1), row(2)], edits=(2,))
+            with (patch.object(pedestrians.requests, 'get', side_effect=source.get),
+                  patch.object(pedestrians.helpers, 'bulk', return_value=result),
+                  patch.object(pedestrians, 'es') as client,
+                  self.assertLogs(pedestrians.logger, 'ERROR')):
+                client.count.return_value = {'count': visible}
+                self.assertFalse(pedestrians.index_api_data())
+                self.assertIsNone(pedestrians._last_refresh)
+            self.assertEqual(len(self.run_index(source)[1]), 2)
+
+    def test_staging_preserves_unicode_and_embedded_newlines(self):
+        name = 'Café\n北'
+        ok, actions = self.run_index(Source([row(1, Location_Name=name)]))
+        self.assertTrue(ok)
+        self.assertEqual(actions[0]['_source']['location_name'], name)
 
     def test_failed_write_is_retried(self):
         source = Source([row(1)])
