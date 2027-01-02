@@ -22,6 +22,14 @@ class SearchApiTests(unittest.TestCase):
                 self.assertEqual(response.json, {'error': 'Search service unavailable'})
                 self.assertNotIn(secret, response.get_data(as_text=True))
 
+    def test_partial_search_never_exposes_hits_as_success(self):
+        for failure in ({'timed_out': True}, {'_shards': {'failed': 1}}):
+            result = {'hits': {'hits': [{'_id': 'incomplete'}]}, **failure}
+            with self.subTest(failure=failure), patch.object(search.es, 'search', return_value=result):
+                response = search.app.test_client().get('/es_search/ucl')
+                self.assertEqual(response.status_code, 500)
+                self.assertEqual(response.json, {'error': 'Search service unavailable'})
+
     def test_hit_and_geometry_response_shapes_are_preserved(self):
         hit = {'_id': 'fixture', '_source': {'geometry': {'type': 'Point', 'coordinates': [151, -33]}}}
         for url in self.urls():

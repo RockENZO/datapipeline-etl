@@ -33,7 +33,8 @@ def benchmark(size):
         return stored, 0
 
     client = Mock()
-    client.count.side_effect = lambda **kwargs: {'count': stored}
+    client.indices.refresh.return_value = {'_shards': {'failed': 0}}
+    client.count.side_effect = lambda **kwargs: {'count': stored, '_shards': {'failed': 0}}
     with (patch.object(api, '_get_json', source), patch.object(api, 'es', client),
           patch.object(api.helpers, 'bulk', consume), patch.object(api, '_last_refresh', None)):
         tracemalloc.start()

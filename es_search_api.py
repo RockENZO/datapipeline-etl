@@ -86,6 +86,8 @@ def search_dataset(spec):
     options = {'size': spec.size} if spec.size is not None else {}
     try:
         response = es.search(index=spec.index, body=body, **options)
+        if response.get('timed_out') or response.get('_shards', {}).get('failed'):
+            return jsonify({'error': 'Search service unavailable'}), 500
         hits = response['hits']['hits']
         if spec.geometry_only:
             hits = [{'type': hit['_source']['geometry'].get('type'),
