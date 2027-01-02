@@ -11,8 +11,9 @@ endpoint names, required query/field validation, untrimmed query values, search
 fields, `match` versus `multi_match`, optional match-all queries, `_source`, result
 limits and geometry-only responses. The LGA/DZN `type` filter keeps precedence
 over text queries and retains each dataset's original term/match behavior.
-Unknown paths remain 404. Backend exceptions remain generic HTTP 500 responses;
-the interactive debugger remains disabled. This refactor does not add a new API,
+Unknown paths remain 404. Backend exceptions, search timeouts and failed
+shards produce the same generic HTTP 500 response. Partial hits are discarded
+before projection. The interactive debugger remains disabled. This refactor does not add a new API,
 authentication or production deployment.
 
 ## Which routes have data

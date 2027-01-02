@@ -57,7 +57,8 @@ class PedestrianIndexTests(unittest.TestCase):
         with (patch.object(pedestrians.requests, 'get', side_effect=source.get),
               patch.object(pedestrians.helpers, 'bulk', side_effect=bulk),
               patch.object(pedestrians, 'es') as client):
-            client.count.side_effect = lambda **_: {'count': len(self.index)}
+            client.indices.refresh.return_value = {'_shards': {'failed': 0}}
+            client.count.side_effect = lambda **_: {'count': len(self.index), '_shards': {'failed': 0}}
             result = pedestrians.index_api_data()
         return result, written
 
@@ -160,8 +161,8 @@ class PedestrianIndexTests(unittest.TestCase):
 
         with (patch.object(pedestrians.requests, 'get', side_effect=source.get),
               patch.object(pedestrians.es, 'bulk', side_effect=reply),
-              patch.object(pedestrians.es.indices, 'refresh'),
-              patch.object(pedestrians.es, 'count', return_value={'count': 502})):
+              patch.object(pedestrians.es.indices, 'refresh', return_value={'_shards': {'failed': 0}}),
+              patch.object(pedestrians.es, 'count', return_value={'count': 502, '_shards': {'failed': 0}})):
             self.assertTrue(pedestrians.index_api_data())
         self.assertEqual(chunks, [500, 2])
 
@@ -188,6 +189,24 @@ class PedestrianIndexTests(unittest.TestCase):
             bulk.assert_not_called()
         self.assertTrue(self.run_index(source)[0])
 
+    def test_partial_shard_results_do_not_certify_a_refresh(self):
+        # Retained historical rows can make even a partial count look sufficient.
+        for stage in ('refresh', 'count', 'cached count'):
+            pedestrians._last_refresh = (1, 2) if stage == 'cached count' else None
+            source = Source([row(1), row(2)])
+            with (self.subTest(stage=stage),
+                  patch.object(pedestrians.requests, 'get', side_effect=source.get),
+                  patch.object(pedestrians.helpers, 'bulk', return_value=(2, 0)) as bulk,
+                  patch.object(pedestrians, 'es') as client):
+                client.indices.refresh.return_value = {'_shards': {'failed': int(stage == 'refresh')}}
+                client.count.return_value = {'count': 2, '_shards': {'failed': int(stage != 'refresh')}}
+                self.assertFalse(pedestrians.index_api_data())
+                if stage == 'cached count':
+                    bulk.assert_not_called()
+                else:
+                    self.assertIsNone(pedestrians._last_refresh)
+                    self.assertEqual(len(self.run_index(source)[1]), 2)
+
     def test_incomplete_bulk_or_visibility_invalidates_refresh_cache(self):
         for result, visible in [((1, 0), 10), ((2, 0), 1)]:
             pedestrians._last_refresh = (1, 10)
@@ -196,7 +215,8 @@ class PedestrianIndexTests(unittest.TestCase):
                   patch.object(pedestrians.helpers, 'bulk', return_value=result),
                   patch.object(pedestrians, 'es') as client,
                   self.assertLogs(pedestrians.logger, 'ERROR')):
-                client.count.return_value = {'count': visible}
+                client.indices.refresh.return_value = {'_shards': {'failed': 0}}
+                client.count.return_value = {'count': visible, '_shards': {'failed': 0}}
                 self.assertFalse(pedestrians.index_api_data())
                 self.assertIsNone(pedestrians._last_refresh)
             self.assertEqual(len(self.run_index(source)[1]), 2)

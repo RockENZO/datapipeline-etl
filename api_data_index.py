@@ -135,6 +135,13 @@ def transform_api_data(rows):
         yield {"_index": INDEX, "_id": row[ID_FIELD], "_source": source}
 
 
+def _require_complete(response):
+    """A successful HTTP status can still carry a partial shard result."""
+    if response.get('_shards', {}).get('failed') != 0:
+        raise ValueError("incomplete Elasticsearch shard result")
+    return response
+
+
 def _already_indexed(edited):
     """True when this process already indexed this source edit and no document has gone since.
 
@@ -144,7 +151,8 @@ def _already_indexed(edited):
     """
     if _last_refresh is None or _last_refresh[0] != edited:
         return False
-    return es.count(index=INDEX, ignore_unavailable=True)['count'] >= _last_refresh[1]
+    response = es.count(index=INDEX, ignore_unavailable=True)
+    return _require_complete(response)['count'] >= _last_refresh[1]
 
 
 def index_api_data():
@@ -175,8 +183,8 @@ def index_api_data():
             indexed, rejected = helpers.bulk(es, map(json.loads, staged), stats_only=True)
             if rejected or indexed != expected:
                 raise ValueError(f"indexed {indexed} of {expected} pedestrian rows, rejected {rejected}")
-            es.indices.refresh(index=INDEX)
-            stored = es.count(index=INDEX)['count']
+            _require_complete(es.indices.refresh(index=INDEX))
+            stored = _require_complete(es.count(index=INDEX))['count']
             if stored < expected:
                 raise ValueError(f"only {stored} documents visible after indexing {expected} rows")
     except (requests.RequestException, ValueError, TypeError, OverflowError, OSError) as error:
